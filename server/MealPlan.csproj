@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <WithPostgres Condition="'$(WithPostgres)' == ''">true</WithPostgres>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(WithPostgres)' == 'true'">
+    <DefineConstants>$(DefineConstants);WITH_POSTGRES</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(WithPostgres)' == 'true'">
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(WithPostgres)' != 'true'">
+    <Compile Remove="PostgresCatalog.cs" />
+  </ItemGroup>
+</Project>
