@@ -14,8 +14,6 @@ public sealed class PlanException(string message, int statusCode = 400) : Except
 
 public sealed class Planner(Catalog catalog)
 {
-    private static readonly string[] MealOrder = ["breakfast", "lunch", "snack", "dinner"];
-
     public Plan Generate(PlanRequest request)
     {
         var input = Validate(request);
@@ -79,7 +77,7 @@ public sealed class Planner(Catalog catalog)
             throw new PlanException("Число порций должно быть от 1 до 20.");
         if (request.Meals is not { Length: > 0 } ||
             request.Meals.Distinct().Count() != request.Meals.Length ||
-            request.Meals.Except(MealOrder).Any())
+            request.Meals.Except(MealTypes.All).Any())
             throw new PlanException("Выберите от одного до четырёх разных приёмов пищи.");
 
         var productIds = catalog.Products.Select(product => product.Id).ToHashSet();
@@ -91,7 +89,7 @@ public sealed class Planner(Catalog catalog)
             stock.Select(item => item.ProductId).Distinct().Count() != stock.Length)
             throw new PlanException("Проверьте продукты и количество запасов.");
 
-        var meals = MealOrder.Intersect(request.Meals).ToArray();
+        var meals = MealTypes.All.Intersect(request.Meals).ToArray();
         var candidates = meals.Select(meal => catalog.Recipes
             .Where(recipe => recipe.Meals.Contains(meal) &&
                 recipe.Ingredients.All(ingredient => !excluded.Contains(ingredient.ProductId)))

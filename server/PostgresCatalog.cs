@@ -7,7 +7,7 @@ internal static class CatalogPersistence
     internal static void AddPostgresCatalog(this IServiceCollection services, string connection)
     {
         services.AddDbContext<CatalogDatabase>(options => options.UseNpgsql(connection));
-        services.AddScoped(provider => provider.GetRequiredService<CatalogDatabase>().Load());
+        services.AddScoped<ICatalogStore, PostgresCatalogStore>();
     }
 
     internal static async Task InitializePostgresCatalogAsync(this WebApplication app)
@@ -35,17 +35,83 @@ internal sealed class CatalogDatabase(DbContextOptions<CatalogDatabase> options)
             recipe.Ingredients.Select(ingredient => new IngredientRow(recipe.Id, ingredient.ProductId, ingredient.Amount))));
     }
 
-    public Catalog Load()
-    {
-        var products = Products.AsNoTracking().OrderBy(product => product.Id).ToArray();
-        var ingredients = Ingredients.AsNoTracking().ToLookup(row => row.RecipeId);
-        var recipes = Recipes.AsNoTracking().OrderBy(row => row.Id).AsEnumerable()
-            .Select(row => new Recipe(row.Id, row.Name, row.Meals, row.Instructions,
-                ingredients[row.Id].Select(item => new Ingredient(item.ProductId, item.Amount)).ToArray()))
-            .ToArray();
-        return new(products, recipes);
-    }
-
     public sealed record RecipeRow(int Id, string Name, string[] Meals, string Instructions);
     public sealed record IngredientRow(int RecipeId, int ProductId, decimal Amount);
+}
+
+internal sealed class PostgresCatalogStore(CatalogDatabase database) : ICatalogStore
+{
+    public async Task<Catalog> LoadAsync(CancellationToken cancellationToken)
+    {
+        var products = await database.Products.AsNoTracking().OrderBy(product => product.Id)
+            .ToArrayAsync(cancellationToken);
+
+        var rows = await (from recipe in database.Recipes.AsNoTracking()
+                          join ingredient in database.Ingredients.AsNoTracking() on recipe.Id equals ingredient.RecipeId
+                              into recipeIngredients
+                          from ingredient in recipeIngredients.DefaultIfEmpty()
+                          orderby recipe.Id
+                          select new { Recipe = recipe, Ingredient = ingredient }).ToArrayAsync(cancellationToken);
+
+        var recipes = rows.GroupBy(row => row.Recipe.Id).Select(group =>
+        {
+            var recipe = group.First().Recipe;
+            var ingredients = group.Where(row => row.Ingredient != null)
+                .Select(row => new Ingredient(row.Ingredient!.ProductId, row.Ingredient.Amount)).ToArray();
+            return new Recipe(recipe.Id, recipe.Name, recipe.Meals, recipe.Instructions, ingredients);
+        }).ToArray();
+
+        return new Catalog(products, recipes);
+    }
+
+    public async Task<Recipe> CreateAsync(Recipe recipe, CancellationToken cancellationToken)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        var row = database.Recipes.Add(new CatalogDatabase.RecipeRow(
+            0, recipe.Name, recipe.Meals, recipe.Instructions));
+        await database.SaveChangesAsync(cancellationToken);
+
+        database.Ingredients.AddRange(recipe.Ingredients.Select(item =>
+            new CatalogDatabase.IngredientRow(row.Entity.Id, item.ProductId, item.Amount)));
+        await database.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return recipe with { Id = row.Entity.Id };
+    }
+
+    public async Task<bool> UpdateAsync(Recipe recipe, CancellationToken cancellationToken)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        // Keep edits to the recipe and its ingredient rows serialized on the recipe lock.
+        var existing = await database.Recipes
+            .FromSqlInterpolated($$"""SELECT * FROM "Recipes" WHERE "Id" = {{recipe.Id}} FOR UPDATE""")
+            .SingleOrDefaultAsync(cancellationToken);
+        if (existing is null)
+            return false;
+
+        database.Entry(existing).CurrentValues.SetValues(
+            new CatalogDatabase.RecipeRow(recipe.Id, recipe.Name, recipe.Meals, recipe.Instructions));
+        var stored = await database.Ingredients.Where(item => item.RecipeId == recipe.Id)
+            .ToDictionaryAsync(item => item.ProductId, cancellationToken);
+        var requested = recipe.Ingredients.ToDictionary(item => item.ProductId);
+        database.Ingredients.RemoveRange(stored.Values.Where(item => !requested.ContainsKey(item.ProductId)));
+        foreach (var item in requested.Values)
+        {
+            var row = new CatalogDatabase.IngredientRow(recipe.Id, item.ProductId, item.Amount);
+            if (stored.TryGetValue(item.ProductId, out var previous))
+                database.Entry(previous).CurrentValues.SetValues(row);
+            else
+                database.Ingredients.Add(row);
+        }
+        await database.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task<bool> DeleteAsync(int id, CancellationToken cancellationToken)
+    {
+        var affected = await database.Recipes.Where(recipe => recipe.Id == id)
+            .ExecuteDeleteAsync(cancellationToken);
+        return affected > 0;
+    }
 }

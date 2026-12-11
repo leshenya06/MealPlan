@@ -1,5 +1,10 @@
 namespace MealPlan;
 
+internal static class MealTypes
+{
+    public static readonly string[] All = ["breakfast", "lunch", "snack", "dinner"];
+}
+
 public sealed record Product(int Id, string Name, string Unit);
 public sealed record Ingredient(int ProductId, decimal Amount);
 public sealed record Recipe(int Id, string Name, string[] Meals, string Instructions, Ingredient[] Ingredients);

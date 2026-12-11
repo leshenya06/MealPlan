@@ -5,3 +5,6 @@
 **/.gradle/
 **/.kotlin/
 **/local.properties
+**/node_modules/
+**/dist/
+**/.env.local

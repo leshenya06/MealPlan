@@ -3,7 +3,8 @@ using MealPlan;
 
 var builder = WebApplication.CreateBuilder(args);
 var connection = builder.Configuration.GetConnectionString("Catalog");
-builder.Services.AddSingleton(Catalog.Demo);
+builder.Services.AddControllers();
+builder.Services.AddSingleton<ICatalogStore, DemoCatalogStore>();
 #if WITH_POSTGRES
 if (!string.IsNullOrWhiteSpace(connection))
     builder.Services.AddPostgresCatalog(connection);
@@ -34,24 +35,6 @@ if (!string.IsNullOrWhiteSpace(connection))
 }
 #endif
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
-app.MapGet("/api/products", (Catalog catalog) => catalog.Products);
-app.MapPost("/api/plan", (PlanRequest request, Catalog catalog) =>
-    Run(() => new Planner(catalog).Generate(request)));
-app.MapPost("/api/plan/replace", (ReplaceRequest request, Catalog catalog) =>
-    Run(() => new Planner(catalog).Replace(request)));
-
+app.MapControllers();
 await app.RunAsync();
 return 0;
-
-static IResult Run(Func<Plan> action)
-{
-    try
-    {
-        return Results.Ok(action());
-    }
-    catch (PlanException exception)
-    {
-        return Results.Problem(title: exception.Message, statusCode: exception.StatusCode);
-    }
-}
