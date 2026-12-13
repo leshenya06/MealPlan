@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import ProductsPanel from './ProductsPanel.vue'
 import RecipeEditor from './RecipeEditor.vue'
 import { api, meals } from './api'
 import type { Meal, Product, Recipe } from './api'
 
+const page = ref<'recipes' | 'products'>('recipes')
 const recipes = ref<Recipe[]>([])
 const products = ref<Product[]>([])
 const loading = ref(true)
@@ -113,6 +115,15 @@ onMounted(load)
   </header>
 
   <main class="shell content">
+    <nav class="catalog-tabs" aria-label="Разделы каталога">
+      <button class="secondary" :aria-current="page === 'recipes' ? 'page' : undefined"
+              @click="page = 'recipes'">Рецепты</button>
+      <button class="secondary" :aria-current="page === 'products' ? 'page' : undefined"
+              @click="page = 'products'">Ингредиенты</button>
+    </nav>
+    <p v-if="page === 'products' && error" class="error" role="alert">{{ error }}</p>
+    <ProductsPanel v-if="page === 'products'" :products="products" :recipes="recipes" @changed="load" />
+    <template v-else>
     <div class="page-heading">
       <h1>Каталог рецептов</h1>
       <button class="primary" :disabled="loading || !products.length" @click="openEditor(null)">
@@ -177,6 +188,7 @@ onMounted(load)
         </table>
       </div>
     </section>
+    </template>
   </main>
 
   <RecipeEditor v-if="editorOpen" :recipe="editing" :products="products"

@@ -11,7 +11,7 @@ export type Ingredient = { productId: number; amount: number }
 export type RecipeInput = { name: string; meals: Meal[]; ingredients: Ingredient[]; instructions: string }
 export type Recipe = RecipeInput & { id: number }
 
-async function request<T>(path: string, method = 'GET', body?: RecipeInput): Promise<T> {
+async function request<T>(path: string, method = 'GET', body?: RecipeInput | Omit<Product, 'id'>): Promise<T> {
   const response = await fetch('/api' + path, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : {},
@@ -25,6 +25,9 @@ async function request<T>(path: string, method = 'GET', body?: RecipeInput): Pro
 }
 
 export const api = {
+  createProduct: (product: Omit<Product, 'id'>) => request<Product>('/products', 'POST', product),
+  updateProduct: (id: number, product: Omit<Product, 'id'>) => request<Product>(`/products/${id}`, 'PUT', product),
+  removeProduct: (id: number) => request<void>(`/products/${id}`, 'DELETE'),
   products: () => request<Product[]>('/products'),
   recipes: () => request<Recipe[]>('/recipes'),
   create: (recipe: RecipeInput) => request<Recipe>('/recipes', 'POST', recipe),

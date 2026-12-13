@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api, meals } from './api'
+import ProductSearch from './ProductSearch.vue'
 import type { Meal, Product, Recipe, RecipeInput } from './api'
 
 type IngredientField = { key: number; productId: number; amount: string }
@@ -90,17 +91,12 @@ async function save() {
         <div class="ingredient-fields">
           <h3>Ингредиенты на одну порцию</h3>
           <div v-for="(item, index) in ingredients" :key="item.key" class="ingredient-row">
+            <ProductSearch v-model="item.productId" :label="`Ингредиент ${index + 1}`"
+                           :products="products.filter(product => product.id === item.productId ||
+                             !ingredients.some(other => other.productId === product.id))" />
             <label class="field">
-              Продукт
-              <select v-model="item.productId" required :aria-label="`Продукт ${index + 1}`">
-                <option :value="0" disabled>Выбрать продукт</option>
-                <option v-for="product in products" :key="product.id" :value="product.id">
-                  {{ product.name }} · {{ product.unit }}
-                </option>
-              </select>
-            </label>
-            <label class="field">
-              Количество
+              Количество{{ products.find(product => product.id === item.productId)?.unit
+                ? ', ' + products.find(product => product.id === item.productId)?.unit : '' }}
               <input v-model="item.amount" required inputmode="decimal"
                      :aria-label="`Количество ${index + 1}`" />
             </label>

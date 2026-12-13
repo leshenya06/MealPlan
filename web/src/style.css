@@ -151,3 +151,17 @@ tbody tr:hover { background: #fafcfd; }
   .ingredient-row { grid-template-columns: minmax(0, 1fr) 70px 38px; }
   .dialog { padding: 16px; }
 }
+
+.catalog-tabs { display: flex; gap: 10px; margin-bottom: 24px; }
+.catalog-tabs [aria-current=page] { background: #dcecf5; border-color: #547a94; }
+.product-filter { padding: 20px; }
+.product-search { position: relative; }
+.product-options {
+  position: absolute; top: 100%; left: 0; right: 0; z-index: 3;
+  max-height: 220px; overflow-y: auto; margin-top: 4px;
+  background: white; border: 1px solid #cbd4da; border-radius: 7px;
+  box-shadow: 0 6px 16px #17293624;
+}
+.product-options button { display: block; width: 100%; padding: 10px; text-align: left; border: 0; background: white; font-size: 14px; }
+.product-options button:hover, .product-options [aria-selected=true] { background: #e3f2fc; }
+.no-options { padding: 10px; font-size: 14px; font-weight: 400; }

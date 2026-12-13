@@ -15,7 +15,18 @@ if (!string.IsNullOrWhiteSpace(connection))
 
 var app = builder.Build();
 app.UseExceptionHandler(error => error.Run(context =>
-    Results.Problem(title: "Внутренняя ошибка сервера.").ExecuteAsync(context)));
+{
+    var exception = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()?.Error;
+    if (exception is CatalogConflictException)
+        return Results.Problem(title: exception.Message, statusCode: 409).ExecuteAsync(context);
+#if WITH_POSTGRES
+    if (exception is Microsoft.EntityFrameworkCore.DbUpdateException
+        { InnerException: Npgsql.PostgresException { SqlState: "23503" } })
+        return Results.Problem(title: "Каталог ингредиентов изменился. Обновите страницу.", statusCode: 409)
+            .ExecuteAsync(context);
+#endif
+    return Results.Problem(title: "Внутренняя ошибка сервера.").ExecuteAsync(context);
+}));
 
 #if WITH_POSTGRES
 if (!string.IsNullOrWhiteSpace(connection))
