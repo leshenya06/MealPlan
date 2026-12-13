@@ -19,6 +19,8 @@ import ru.mealplan.PlannerViewModel
 @Composable
 internal fun MenuScreen(planner: PlannerViewModel, modifier: Modifier = Modifier) {
     val local by planner.local
+    val favorites by planner.favorites
+    val busy by planner.busy
     val openRecipe by planner.openSavedRecipe
     val menu = local.menu
 
@@ -46,7 +48,9 @@ internal fun MenuScreen(planner: PlannerViewModel, modifier: Modifier = Modifier
                 products = local.products,
                 expanded = openRecipe == item.meal,
                 onExpansionChange = { planner.setOpenSavedRecipe(if (it) item.meal else null) },
-                enabled = true
+                enabled = !busy,
+                isFavorite = item.recipe.id in favorites,
+                onFavorite = { planner.toggleFavorite(item.recipe.id) }
             ) {
                 if (item.meal in menu.cooked) {
                     Text("Приготовлено", color = MaterialTheme.colorScheme.primary,

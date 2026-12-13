@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MealPlan;
@@ -36,6 +37,7 @@ public sealed class RecipesController(ICatalogStore store) : ControllerBase
         return recipe is null ? Missing() : Ok(recipe);
     }
 
+    [Authorize(Roles = AccountRoles.Admin)]
     [HttpPost]
     public async Task<ActionResult<Recipe>> Create(RecipeInput input, CancellationToken cancellationToken)
     {
@@ -47,6 +49,7 @@ public sealed class RecipesController(ICatalogStore store) : ControllerBase
         return CreatedAtAction(nameof(Get), new { id = recipe.Id }, recipe);
     }
 
+    [Authorize(Roles = AccountRoles.Admin)]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<Recipe>> Update(int id, RecipeInput input, CancellationToken cancellationToken)
     {
@@ -60,6 +63,7 @@ public sealed class RecipesController(ICatalogStore store) : ControllerBase
         return await store.UpdateAsync(recipe, cancellationToken) ? Ok(recipe) : Missing();
     }
 
+    [Authorize(Roles = AccountRoles.Admin)]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken) =>
         await store.DeleteAsync(id, cancellationToken) ? NoContent() : Missing();

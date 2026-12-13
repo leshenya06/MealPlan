@@ -8,6 +8,9 @@
   <PropertyGroup Condition="'$(WithPostgres)' == 'true'">
     <DefineConstants>$(DefineConstants);WITH_POSTGRES</DefineConstants>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
+  </ItemGroup>
   <ItemGroup Condition="'$(WithPostgres)' == 'true'">
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
   </ItemGroup>

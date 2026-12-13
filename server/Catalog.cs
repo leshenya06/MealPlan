@@ -9,7 +9,7 @@ public sealed record Product(int Id, string Name, string Unit);
 public sealed record Ingredient(int ProductId, decimal Amount);
 public sealed record Recipe(int Id, string Name, string[] Meals, string Instructions, Ingredient[] Ingredients);
 
-public sealed record Catalog(Product[] Products, Recipe[] Recipes)
+public sealed partial record Catalog(Product[] Products, Recipe[] Recipes)
 {
     public static Catalog Demo { get; } = new(
         [
@@ -19,7 +19,7 @@ public sealed record Catalog(Product[] Products, Recipe[] Recipes)
             new(10, "Рис", "г"), new(11, "Гречка", "г"), new(12, "Огурец", "г"),
             new(13, "Банан", "г"), new(14, "Натуральный йогурт", "г"),
             new(15, "Хлеб", "г"), new(16, "Сыр", "г"), new(17, "Куриное филе", "г"),
-            new(18, "Макароны", "г"), new(19, "Помидор", "г")
+            new(18, "Макароны", "г"), new(19, "Помидор", "г"), ..Expansion.Products
         ],
         [
             new(1, "Овсяная каша с яблоком", ["breakfast"], "Сварить хлопья на молоке по инструкции. Добавить нарезанное яблоко.",
@@ -58,6 +58,7 @@ public sealed record Catalog(Product[] Products, Recipe[] Recipes)
                 [new(15, 60), new(16, 30), new(12, 80)]),
             new(15, "Запечённое яблоко с творогом", ["snack"],
                 "Вымыть яблоко, разрезать пополам и удалить сердцевину. Наполнить половинки творогом. Выложить в форму, добавить на дно немного воды и запекать при 180 °C 20–25 минут до мягкости яблока.",
-                [new(5, 180), new(9, 80)])
+                [new(5, 180), new(9, 80)]),
+            ..Expansion.Recipes
         ]);
 }

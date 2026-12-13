@@ -1,3 +1,5 @@
+import { authorizedFetch } from './account'
+
 export const meals = {
   breakfast: 'Завтрак',
   lunch: 'Обед',
@@ -12,7 +14,7 @@ export type RecipeInput = { name: string; meals: Meal[]; ingredients: Ingredient
 export type Recipe = RecipeInput & { id: number }
 
 async function request<T>(path: string, method = 'GET', body?: RecipeInput | Omit<Product, 'id'>): Promise<T> {
-  const response = await fetch('/api' + path, {
+  const response = await authorizedFetch('/api' + path, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body && JSON.stringify(body)

@@ -1,6 +1,9 @@
 package ru.mealplan
 
 import android.content.Context
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -17,11 +20,47 @@ internal data class LocalMenuState(
     val menu: SavedMenu? = null
 )
 
-internal class LocalMenuStore(context: Context) {
-    private val storage = context.getSharedPreferences("meal_plan", Context.MODE_PRIVATE)
+internal data class CookedEvent(val eventId: String, val recipeId: Int, val cookedAtMillis: Long)
+
+internal class LocalMenuStore(context: Context, accountId: String?) {
+    private val fileName = accountId?.let { "meal_plan_$it" } ?: "meal_plan"
+    private val legacy = context.getSharedPreferences(fileName, Context.MODE_PRIVATE)
+    private val database = object : SQLiteOpenHelper(context, "$fileName.db", null, 1) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE state (id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE cooked_queue (id TEXT PRIMARY KEY, recipe_id INTEGER NOT NULL, cooked_at INTEGER NOT NULL)")
+        }
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    }
+
+    fun clear() {
+        val db = database.writableDatabase
+        legacy.edit().clear().commit()
+        db.beginTransaction()
+        try {
+            db.delete("state", null, null)
+            db.delete("cooked_queue", null, null)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun close() = database.close()
+
+    fun pendingCooked(): List<CookedEvent> = database.readableDatabase
+        .query("cooked_queue", arrayOf("id", "recipe_id", "cooked_at"), null, null, null, null, "cooked_at").use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(CookedEvent(cursor.getString(0), cursor.getInt(1), cursor.getLong(2)))
+            }
+        }
+
+    fun acknowledgeCooked(id: String) {
+        database.writableDatabase.delete("cooked_queue", "id = ?", arrayOf(id))
+    }
 
     fun load(): LocalMenuState {
-        val data = storage.getString("state", null)?.let(::JSONObject) ?: return LocalMenuState()
+        val stored = database.readableDatabase.query("state", arrayOf("body"), "id = 1", null, null, null, null)
+            .use { if (it.moveToFirst()) it.getString(0) else null }
+        val data = (stored ?: legacy.getString("state", null))?.let(::JSONObject) ?: return LocalMenuState()
         val stock = data.getJSONObject("stock")
         val preferences = data.getJSONObject("preferences")
         return LocalMenuState(
@@ -41,7 +80,7 @@ internal class LocalMenuStore(context: Context) {
         )
     }
 
-    fun save(state: LocalMenuState) {
+    fun save(state: LocalMenuState, cooked: CookedEvent? = null) {
         val data = JSONObject()
             .put("products", JSONArray(state.products.map { it.json() }))
             .put("stock", JSONObject(state.stock.mapKeys { it.key.toString() }))
@@ -53,8 +92,21 @@ internal class LocalMenuStore(context: Context) {
                     .put("cooked", JSONArray(menu.cooked.map { it.apiName }))
             })
 
-        // One snapshot keeps the check marks and the corresponding stock changes together.
-        storage.edit().putString("state", data.toString()).apply()
+        val db = database.writableDatabase
+        db.beginTransaction()
+        try {
+            db.replaceOrThrow("state", null, ContentValues().apply {
+                put("id", 1)
+                put("body", data.toString())
+            })
+            if (cooked != null)
+                db.insertOrThrow("cooked_queue", null, ContentValues().apply {
+                    put("id", cooked.eventId)
+                    put("recipe_id", cooked.recipeId)
+                    put("cooked_at", cooked.cookedAtMillis)
+                })
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 }
 

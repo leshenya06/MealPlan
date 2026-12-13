@@ -18,6 +18,7 @@ services:
     build: ./server
     environment:
       ASPNETCORE_HTTP_PORTS: 8080
+      Authentication__SigningKey: ${JWT_SIGNING_KEY:-}
       ConnectionStrings__Catalog: "Host=db;Database=mealplan;Username=mealplan;Password=${POSTGRES_PASSWORD}"
     depends_on:
       db:

@@ -13,7 +13,9 @@ internal static class CatalogPersistence
     internal static async Task InitializePostgresCatalogAsync(this WebApplication app)
     {
         await using var scope = app.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<CatalogDatabase>().Database.EnsureCreatedAsync();
+        var database = scope.ServiceProvider.GetRequiredService<CatalogDatabase>();
+        await database.Database.EnsureCreatedAsync();
+        await CatalogExpansion.ApplyAsync(database);
     }
 }
 

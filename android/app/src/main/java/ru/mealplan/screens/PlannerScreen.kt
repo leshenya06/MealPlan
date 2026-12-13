@@ -3,6 +3,7 @@ package ru.mealplan.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -37,8 +38,11 @@ internal fun PlannerScreen(planner: PlannerViewModel) {
 
     Scaffold { insets ->
         Column(Modifier.padding(insets).imePadding()) {
-            Text("План питания", Modifier.padding(start = 20.dp, top = 14.dp, bottom = 10.dp),
-                style = MaterialTheme.typography.headlineMedium)
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 10.dp)) {
+                Text("План питания", Modifier.weight(1f).padding(top = 5.dp),
+                    style = MaterialTheme.typography.headlineMedium)
+                TextButton(onClick = { planner.setAccountOpen(true) }, enabled = !busy) { Text("Аккаунт") }
+            }
             PrimaryTabRow(selectedTabIndex = tab.ordinal) {
                 PlannerTab.entries.forEach { destination ->
                     Tab(
@@ -52,7 +56,7 @@ internal fun PlannerScreen(planner: PlannerViewModel) {
             val visibleError = when (tab) {
                 PlannerTab.BUILD -> error
                 PlannerTab.STOCK -> error.takeIf { local.products.isEmpty() }
-                else -> actionError
+                else -> actionError ?: error
             }
             visibleError?.let {
                 Text(it, Modifier.padding(horizontal = 20.dp, vertical = 10.dp),

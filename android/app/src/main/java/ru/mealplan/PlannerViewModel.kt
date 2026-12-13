@@ -9,6 +9,8 @@ import io.github.aakira.napier.Napier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
+import java.util.UUID
+import android.database.sqlite.SQLiteException
 
 enum class Preference { NONE, PREFERRED, EXCLUDED }
 enum class PlannerTab(val label: String) {
@@ -17,7 +19,14 @@ enum class PlannerTab(val label: String) {
 
 class PlannerViewModel(application: Application) : AndroidViewModel(application) {
     private val api = MealApi()
-    private val store = LocalMenuStore(application)
+    private val sessionStore = AccountSessionStore(application)
+    private val _account = mutableStateOf(sessionStore.load()?.profile)
+    internal val account: State<AccountProfile?> = _account
+    private val _accountOpen = mutableStateOf(false)
+    val accountOpen: State<Boolean> = _accountOpen
+    private val _favorites = mutableStateOf(emptySet<Int>())
+    val favorites: State<Set<Int>> = _favorites
+    private var store = LocalMenuStore(application, _account.value?.id)
 
     private val _local = mutableStateOf(restore())
     internal val local: State<LocalMenuState> = _local
@@ -58,11 +67,84 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     private var lastOptions: PlanOptions? = null
     private var draftRevision = 0
 
-    init { loadProducts() }
+    init {
+        _account.value?.id?.let { accountId ->
+            if (store.pendingCooked().isNotEmpty()) CookedSync.enqueue(application, accountId)
+            loadProducts()
+        }
+    }
 
-    fun loadProducts() = request {
-        val products = api.products()
-        setLocal(_local.value.copy(products = products))
+    fun setAccountOpen(value: Boolean) {
+        _accountOpen.value = value
+        setError(null)
+    }
+
+    fun signIn(login: String, password: String, newName: String?) = request {
+        if (newName != null) api.register(login, newName, password)
+        val signedIn = api.login(login, password)
+        sessionStore.start(signedIn)
+        _account.value = signedIn.profile
+        clearPlan()
+        store.close()
+        store = LocalMenuStore(getApplication(), signedIn.profile.id)
+        _local.value = restore()
+        setTab(PlannerTab.BUILD)
+        setOpenSavedRecipe(null)
+        setConfirmReplacement(false)
+        setAccountOpen(false)
+        if (store.pendingCooked().isNotEmpty()) CookedSync.enqueue(getApplication(), signedIn.profile.id)
+        updateCatalog()
+    }
+
+    fun updateAccount(login: String, name: String, password: String, newPassword: String?) = request {
+        val token = accountToken()
+        val profile = api.update(token, login, name, password, newPassword)
+        sessionStore.updateProfile(profile)
+        _account.value = profile
+        setAccountOpen(false)
+    }
+
+    fun signOut() = request {
+        api.logout(accountToken())
+        clearAccount()
+    }
+
+    fun deleteAccount(password: String) = request {
+        api.deleteAccount(accountToken(), password)
+        store.clear()
+        clearAccount()
+    }
+
+    private suspend fun clearAccount() {
+        _account.value?.id?.let { sessionStore.end(it) }
+        _account.value = null
+        _favorites.value = emptySet()
+        _local.value = LocalMenuState()
+        clearPlan()
+        setAccountOpen(false)
+    }
+
+    private suspend fun accountToken(): String {
+        val accountId = _account.value?.id ?: throw ApiException("Войдите в аккаунт.")
+        return try {
+            sessionStore.token(api, accountId)
+        } catch (error: ApiException) {
+            if (error.status == 401) clearAccount()
+            throw error
+        }
+    }
+
+    fun loadProducts() = request { updateCatalog() }
+
+    private suspend fun updateCatalog() {
+        setLocal(_local.value.copy(products = api.products()))
+        _favorites.value = api.favoriteIds(accountToken())
+    }
+
+    fun toggleFavorite(recipeId: Int) = request {
+        val wasFavorite = recipeId in _favorites.value
+        api.setFavorite(accountToken(), recipeId, !wasFavorite)
+        _favorites.value = if (wasFavorite) _favorites.value - recipeId else _favorites.value + recipeId
     }
 
     fun setTab(value: PlannerTab) {
@@ -157,7 +239,12 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
             remaining.stockText()
         }
-        setLocal(state.copy(stock = state.stock + stock, menu = menu.copy(cooked = menu.cooked + item.meal)))
+        val accountId = _account.value?.id ?: throw ApiException("Войдите в аккаунт.")
+        val updated = state.copy(stock = state.stock + stock, menu = menu.copy(cooked = menu.cooked + item.meal))
+        val event = CookedEvent(UUID.randomUUID().toString(), item.recipe.id, System.currentTimeMillis())
+        store.save(updated, event)
+        _local.value = updated
+        CookedSync.enqueue(getApplication(), accountId)
         clearPlan()
     }
 
@@ -171,7 +258,15 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             state.preferences.filterValues { it == Preference.PREFERRED }.keys
         )
         val revision = draftRevision
-        val result = api.generate(options)
+        val token = accountToken()
+        _account.value?.id?.let { id ->
+            try {
+                CookedSync.sendPending(store, api, sessionStore, id)
+            } catch (_: java.io.IOException) {
+                CookedSync.enqueue(getApplication(), id)
+            }
+        }
+        val result = api.generate(options, token)
         if (revision == draftRevision) {
             setPlan(result)
             lastOptions = options
@@ -184,7 +279,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         setReplacement(null)
         request {
             val revision = draftRevision
-            val result = api.replace(options, current, meal, recipeId)
+            val result = api.replace(options, current, meal, recipeId, accountToken())
             if (revision == draftRevision) setPlan(result)
         }
     }
@@ -238,6 +333,9 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             operation()
         } catch (error: ApiException) {
             setActionError(error.message)
+        } catch (error: SQLiteException) {
+            Napier.e("Не удалось сохранить запасы", error, tag = "MealPlan")
+            setActionError("Не удалось сохранить изменения на устройстве.")
         }
     }
 

@@ -5,10 +5,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import ru.mealplan.screens.PlannerScreen
+import ru.mealplan.screens.AccountScreen
 
 class MainActivity : ComponentActivity() {
     private val planner: PlannerViewModel by viewModels()
@@ -30,7 +32,11 @@ class MainActivity : ComponentActivity() {
                 surfaceContainer = Color(0xFFF0F7FC),
                 surfaceContainerHigh = Color(0xFFEAF4FB),
                 surfaceContainerHighest = Color(0xFFE3F2FC)
-            )) { PlannerScreen(planner) }
+            )) {
+                val account by planner.account
+                val accountOpen by planner.accountOpen
+                if (account == null || accountOpen) AccountScreen(planner) else PlannerScreen(planner)
+            }
         }
     }
 }

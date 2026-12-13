@@ -165,3 +165,9 @@ tbody tr:hover { background: #fafcfd; }
 .product-options button { display: block; width: 100%; padding: 10px; text-align: left; border: 0; background: white; font-size: 14px; }
 .product-options button:hover, .product-options [aria-selected=true] { background: #e3f2fc; }
 .no-options { padding: 10px; font-size: 14px; font-weight: 400; }
+
+.account-bar { display: flex; justify-content: flex-end; gap: 14px; padding-block: 10px; }
+.account-page { max-width: 620px; }
+.account-card { display: grid; gap: 16px; padding: 24px; }
+.account-card p { margin: 0; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; }

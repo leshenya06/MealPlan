@@ -36,6 +36,7 @@ import java.math.BigDecimal
 internal fun BuildMenuScreen(planner: PlannerViewModel, modifier: Modifier = Modifier) {
     val plan by planner.plan
     val local by planner.local
+    val favorites by planner.favorites
     val busy by planner.busy
     val expandedRecipes by planner.expandedRecipes
 
@@ -65,7 +66,9 @@ internal fun BuildMenuScreen(planner: PlannerViewModel, modifier: Modifier = Mod
                     expanded = expandedRecipes[item.meal] == item.recipe.id,
                     onExpansionChange = { planner.setRecipeExpanded(item.meal, item.recipe.id, it) },
                     enabled = !busy,
-                    onReplace = { planner.setReplacement(item) }
+                    onReplace = { planner.setReplacement(item) },
+                    isFavorite = item.recipe.id in favorites,
+                    onFavorite = { planner.toggleFavorite(item.recipe.id) }
                 )
             }
             item {
@@ -133,7 +136,8 @@ private fun OptionsCard(planner: PlannerViewModel) {
 
 @Composable
 internal fun MealCard(item: MealItem, portions: Int, products: List<Product>, expanded: Boolean,
-                     onExpansionChange: (Boolean) -> Unit, enabled: Boolean, onReplace: () -> Unit = {}, footer: @Composable () -> Unit = {}) {
+                     onExpansionChange: (Boolean) -> Unit, enabled: Boolean, onReplace: () -> Unit = {},
+                     isFavorite: Boolean = false, onFavorite: (() -> Unit)? = null, footer: @Composable () -> Unit = {}) {
     Card(Modifier.fillMaxWidth(), colors = menuCardColors()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(item.meal.label, color = MaterialTheme.colorScheme.primary,
@@ -154,6 +158,11 @@ internal fun MealCard(item: MealItem, portions: Int, products: List<Product>, ex
                     }
                 }
                 Text(item.recipe.instructions)
+                if (onFavorite != null) {
+                    TextButton(onClick = onFavorite, enabled = enabled) {
+                        Text(if (isFavorite) "Убрать из избранного" else "В избранное")
+                    }
+                }
             }
             footer()
         }

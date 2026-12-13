@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MealPlan;
@@ -15,6 +16,7 @@ public sealed class CatalogController(ICatalogStore store) : ControllerBase
         return Ok(catalog.Products);
     }
 
+    [Authorize(Roles = AccountRoles.Admin)]
     [HttpPost("/api/products")]
     public async Task<ActionResult<Product>> Create(ProductInput input, CancellationToken cancellationToken)
     {
@@ -23,6 +25,7 @@ public sealed class CatalogController(ICatalogStore store) : ControllerBase
         return Created($"/api/products/{product.Id}", product);
     }
 
+    [Authorize(Roles = AccountRoles.Admin)]
     [HttpPut("/api/products/{id:int}")]
     public async Task<ActionResult<Product>> Update(int id, ProductInput input, CancellationToken cancellationToken)
     {
@@ -32,6 +35,7 @@ public sealed class CatalogController(ICatalogStore store) : ControllerBase
             : Problem(title: "Ингредиент не найден.", statusCode: 404);
     }
 
+    [Authorize(Roles = AccountRoles.Admin)]
     [HttpDelete("/api/products/{id:int}")]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken) =>
         await store.DeleteProductAsync(id, cancellationToken) ? NoContent()

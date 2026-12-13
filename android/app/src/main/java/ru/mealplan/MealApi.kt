@@ -56,10 +56,10 @@ class MealApi(baseUrl: String = defaultApiUrl()) {
     suspend fun products(): List<Product> =
         JSONArray(request("/api/products")).objects(::parseProduct)
 
-    suspend fun generate(options: PlanOptions): Plan =
-        parsePlan(JSONObject(request("/api/plan", options.json())))
+    suspend fun generate(options: PlanOptions, token: String): Plan =
+        parsePlan(JSONObject(request("/api/plan", options.json(), bearer = token)))
 
-    suspend fun replace(options: PlanOptions, plan: Plan, meal: Meal, recipeId: Int): Plan {
+    suspend fun replace(options: PlanOptions, plan: Plan, meal: Meal, recipeId: Int, token: String): Plan {
         val selections = plan.meals.map { item ->
             JSONObject().put("meal", item.meal.apiName).put("recipeId", item.recipe.id)
         }
@@ -68,12 +68,54 @@ class MealApi(baseUrl: String = defaultApiUrl()) {
             .put("selections", JSONArray(selections))
             .put("meal", meal.apiName)
             .put("recipeId", recipeId)
-        return parsePlan(JSONObject(request("/api/plan/replace", payload)))
+        return parsePlan(JSONObject(request("/api/plan/replace", payload, bearer = token)))
     }
 
-    private suspend fun request(path: String, payload: JSONObject? = null): String =
+    suspend fun register(login: String, name: String, password: String) {
+        request("/api/accounts/register", credentials(login, password).put("displayName", name))
+    }
+
+    internal suspend fun login(login: String, password: String): AccountSession =
+        parseSession(JSONObject(request("/api/accounts/login", credentials(login, password))))
+
+    internal suspend fun refresh(token: String): AccountSession =
+        parseSession(JSONObject(request("/api/accounts/refresh", JSONObject().put("refreshToken", token))))
+
+    internal suspend fun update(token: String, login: String, name: String, password: String, newPassword: String?): AccountProfile {
+        val body = JSONObject().put("login", login).put("displayName", name).put("currentPassword", password)
+        if (newPassword != null) body.put("newPassword", newPassword)
+        return parseProfile(JSONObject(request("/api/accounts/me", body, "PUT", token)))
+    }
+
+    suspend fun logout(token: String) {
+        request("/api/accounts/logout", method = "POST", bearer = token)
+    }
+
+    suspend fun deleteAccount(token: String, password: String) {
+        request("/api/accounts/me", JSONObject().put("password", password), "DELETE", token)
+    }
+
+    internal suspend fun sendCooked(token: String, event: CookedEvent) {
+        request("/api/meals/cooked", JSONObject().put("eventId", event.eventId)
+            .put("recipeId", event.recipeId).put("cookedAtMillis", event.cookedAtMillis), bearer = token)
+    }
+
+    suspend fun favoriteIds(token: String): Set<Int> {
+        val favorites = JSONArray(request("/api/meals/favorites", bearer = token))
+        return List(favorites.length()) { favorites.getInt(it) }.toSet()
+    }
+
+    suspend fun setFavorite(token: String, recipeId: Int, favorite: Boolean) {
+        request("/api/meals/favorites/$recipeId", method = if (favorite) "PUT" else "DELETE", bearer = token)
+    }
+
+    private fun credentials(login: String, password: String) = JSONObject().put("login", login).put("password", password)
+
+    private suspend fun request(
+        path: String, payload: JSONObject? = null, method: String = if (payload == null) "GET" else "POST",
+        bearer: String? = null
+    ): String =
         withContext(Dispatchers.IO) {
-            val method = if (payload == null) "GET" else "POST"
             val startedAt = SystemClock.elapsedRealtime()
             val target = "$method $serverAddress$path"
             Napier.d("→ $target", tag = LOG_TAG)
@@ -84,6 +126,7 @@ class MealApi(baseUrl: String = defaultApiUrl()) {
                 connection.connectTimeout = 5_000
                 connection.readTimeout = 10_000
                 connection.setRequestProperty("Accept", "application/json")
+                if (bearer != null) connection.setRequestProperty("Authorization", "Bearer $bearer")
                 if (payload != null) {
                     connection.doOutput = true
                     connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -99,7 +142,7 @@ class MealApi(baseUrl: String = defaultApiUrl()) {
                         it.readText()
                     }
                     val title = error?.let { runCatching { JSONObject(it).getString("title") }.getOrNull() }
-                    throw ApiException(title ?: "Сервер вернул ошибку ($status).")
+                    throw ApiException(title ?: "Сервер вернул ошибку ($status).", status)
                 }
                 Napier.i(summary, tag = LOG_TAG)
                 connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -150,7 +193,7 @@ internal fun <T> JSONArray.objects(read: (JSONObject) -> T): List<T> =
     List(length()) { read(getJSONObject(it)) }
 
 
-class ApiException(message: String) : IOException(message)
+class ApiException(message: String, val status: Int? = null) : IOException(message)
 
 private fun defaultApiUrl(): String = BuildConfig.API_URL.ifBlank {
     val host = if (Build.HARDWARE in setOf("ranchu", "goldfish")) "10.0.2.2" else "127.0.0.1"

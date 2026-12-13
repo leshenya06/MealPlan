@@ -12,14 +12,14 @@ public sealed class PlanException(string message, int statusCode = 400) : Except
     public int StatusCode { get; } = statusCode;
 }
 
-public sealed class Planner(Catalog catalog)
+public sealed class Planner(Catalog catalog, IReadOnlyDictionary<int, long>? historyPenalties = null)
 {
     public Plan Generate(PlanRequest request)
     {
         var input = Validate(request);
         var selected = new Recipe[input.Meals.Length];
         Recipe[]? best = null;
-        (int Repeats, decimal StockCoverage, int Purchases, int Preferences) bestScore = default;
+        (int Repeats, long History, decimal StockCoverage, int Purchases, int Preferences) bestScore = default;
 
         FindBest(0);
         return Render(input, best!);
@@ -102,12 +102,13 @@ public sealed class Planner(Catalog catalog)
             preferred, candidates);
     }
 
-    private static (int, decimal, int, int) Score(Input input, Recipe[] recipes)
+    private (int, long, decimal, int, int) Score(Input input, Recipe[] recipes)
     {
         var amounts = Required(input, recipes);
         var coverage = amounts.Average(item => Math.Min(item.Value, input.Stock.GetValueOrDefault(item.Key)) / item.Value);
+        var history = historyPenalties is null ? 0 : recipes.Sum(recipe => historyPenalties.GetValueOrDefault(recipe.Id));
         return (recipes.Length - recipes.Select(recipe => recipe.Id).Distinct().Count(),
-            -coverage,
+            history, -coverage,
             amounts.Count(item => item.Value > input.Stock.GetValueOrDefault(item.Key)),
             -amounts.Count(item => input.Preferred.Contains(item.Key)));
     }
@@ -122,7 +123,7 @@ public sealed class Planner(Catalog catalog)
             {
                 proposed[index] = recipe;
                 return Score(input, proposed);
-            }).ToArray();
+            }).Take(5).ToArray();
             return new MealPlanItem(meal, recipes[index], ordered);
         }).ToArray();
 
