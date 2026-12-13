@@ -57,7 +57,7 @@ class MealApi(baseUrl: String = defaultApiUrl()) {
         JSONArray(request("/api/products")).objects(::parseProduct)
 
     suspend fun generate(options: PlanOptions): Plan =
-        parsePlan(request("/api/plan", options.json()))
+        parsePlan(JSONObject(request("/api/plan", options.json())))
 
     suspend fun replace(options: PlanOptions, plan: Plan, meal: Meal, recipeId: Int): Plan {
         val selections = plan.meals.map { item ->
@@ -68,7 +68,7 @@ class MealApi(baseUrl: String = defaultApiUrl()) {
             .put("selections", JSONArray(selections))
             .put("meal", meal.apiName)
             .put("recipeId", recipeId)
-        return parsePlan(request("/api/plan/replace", payload))
+        return parsePlan(JSONObject(request("/api/plan/replace", payload)))
     }
 
     private suspend fun request(path: String, payload: JSONObject? = null): String =
@@ -115,40 +115,40 @@ class MealApi(baseUrl: String = defaultApiUrl()) {
             }
         }
 
-    private fun parsePlan(body: String): Plan {
-        val data = JSONObject(body)
-        val meals = data.getJSONArray("meals").objects {
-            MealItem(
-                Meal.fromApi(it.getString("meal")),
-                parseRecipe(it.getJSONObject("recipe")),
-                it.getJSONArray("alternatives").objects(::parseRecipe)
-            )
-        }
-        val shopping = data.getJSONArray("shopping").objects {
-            Purchase(parseProduct(it.getJSONObject("product")), it.getString("toBuy").toBigDecimal())
-        }
-        return Plan(data.getInt("portions"), meals, shopping)
-    }
-
-    private fun parseProduct(data: JSONObject): Product =
-        Product(data.getInt("id"), data.getString("name"), data.getString("unit"))
-
-    private fun parseRecipe(data: JSONObject): Recipe = Recipe(
-        data.getInt("id"),
-        data.getString("name"),
-        data.getString("instructions"),
-        data.getJSONArray("ingredients").objects {
-            Ingredient(it.getInt("productId"), it.getString("amount").toBigDecimal())
-        }
-    )
-
-    private fun <T> JSONArray.objects(read: (JSONObject) -> T): List<T> =
-        List(length()) { read(getJSONObject(it)) }
-
     private companion object {
         const val LOG_TAG = "MealPlan.Api"
     }
 }
+
+internal fun parsePlan(data: JSONObject): Plan {
+    val meals = data.getJSONArray("meals").objects {
+        MealItem(
+            Meal.fromApi(it.getString("meal")),
+            parseRecipe(it.getJSONObject("recipe")),
+            it.getJSONArray("alternatives").objects(::parseRecipe)
+        )
+    }
+    val shopping = data.getJSONArray("shopping").objects {
+        Purchase(parseProduct(it.getJSONObject("product")), it.getString("toBuy").toBigDecimal())
+    }
+    return Plan(data.getInt("portions"), meals, shopping)
+}
+
+internal fun parseProduct(data: JSONObject): Product =
+    Product(data.getInt("id"), data.getString("name"), data.getString("unit"))
+
+private fun parseRecipe(data: JSONObject): Recipe = Recipe(
+    data.getInt("id"),
+    data.getString("name"),
+    data.getString("instructions"),
+    data.getJSONArray("ingredients").objects {
+        Ingredient(it.getInt("productId"), it.getString("amount").toBigDecimal())
+    }
+)
+
+internal fun <T> JSONArray.objects(read: (JSONObject) -> T): List<T> =
+    List(length()) { read(getJSONObject(it)) }
+
 
 class ApiException(message: String) : IOException(message)
 

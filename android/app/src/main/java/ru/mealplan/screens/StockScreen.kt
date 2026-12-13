@@ -13,6 +13,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,21 +26,29 @@ import ru.mealplan.Product
 
 @Composable
 internal fun StockScreen(planner: PlannerViewModel, modifier: Modifier = Modifier) {
-    val products by planner.products
-    val stock by planner.stock
-    val preferences by planner.preferences
+    val local by planner.local
     val busy by planner.busy
+
+    if (local.products.isEmpty()) {
+        Column(modifier.padding(20.dp)) {
+            if (!busy) {
+                Text("Каталог продуктов недоступен.")
+                OutlinedButton(onClick = planner::loadProducts) { Text("Загрузить снова") }
+            }
+        }
+        return
+    }
 
     LazyColumn(
         modifier,
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        items(products, key = { it.id }) { product ->
+        items(local.products, key = { it.id }) { product ->
             StockCard(
                 product = product,
-                amount = stock[product.id].orEmpty(),
-                choice = preferences[product.id] ?: Preference.NONE,
+                amount = local.stock[product.id].orEmpty(),
+                choice = local.preferences[product.id] ?: Preference.NONE,
                 enabled = !busy,
                 onAmountChange = { planner.setStock(product, it) },
                 onPreferenceChange = { planner.setPreference(product, it) }
@@ -51,7 +60,7 @@ internal fun StockScreen(planner: PlannerViewModel, modifier: Modifier = Modifie
 @Composable
 private fun StockCard(product: Product, amount: String, choice: Preference, enabled: Boolean,
                       onAmountChange: (String) -> Unit, onPreferenceChange: (Preference) -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), colors = menuCardColors()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(product.name, style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(

@@ -1,46 +1,24 @@
 # План питания на день
 
-Прототип информационной системы на ASP.NET Core, EF Core, PostgreSQL, Kotlin с Jetpack Compose и Vue с TypeScript. Пользователь выбирает завтрак, обед, полдник или ужин и задаёт число порций. Можно указать запасы, любимые и исключённые продукты. У отдельного приёма пищи можно заменить блюдо. Сервер сохраняет выбранные блюда остальных приёмов пищи и пересчитывает покупки.
+Информационная система на ASP.NET Core, EF Core, PostgreSQL, Kotlin с Jetpack Compose и Vue с TypeScript. Пользователь выбирает завтрак, обед, полдник или ужин и задаёт число порций. Можно указать запасы, любимые и исключённые продукты. У отдельного приёма пищи можно заменить блюдо. Сервер сохраняет выбранные блюда остальных приёмов пищи и пересчитывает покупки.
 
-Демонстрационный каталог содержит 8 рецептов и 12 продуктов. Количества в рецептах указаны на одну порцию. Каталог предназначен для проверки прототипа.
+Исходный каталог содержит 15 рецептов и 19 продуктов, по 5 рецептов для каждого приёма пищи. Количества в рецептах указаны на одну порцию. Рецепты с несколькими приёмами пищи учитываются в каждой соответствующей категории. Вода для приготовления указывается в инструкциях.
 
-## Запуск сервера
+## Запуск через Docker Compose
 
-Нужен .NET SDK 10. Из каталога `prototype/server` можно запустить сервер с демонстрационным каталогом. Профиль `MealPlan` задаёт адрес `http://127.0.0.1:5270` для `dotnet run` и Rider.
-
-```bash
-env -u ConnectionStrings__Catalog dotnet run
-```
-
-Для запуска с PostgreSQL сначала запусти базу. Если локальной базы ещё нет, подними её в Podman. Пароль `postgres` в примере предназначен для локального контейнера с портом на loopback-интерфейсе.
+Для работы используется системный Docker Engine и Docker Compose. Из каталога MealPlan выполни:
 
 ```bash
-podman run -d --name mealplan-postgres -p 127.0.0.1:5432:5432 \
-  -e POSTGRES_DB=mealplan -e POSTGRES_PASSWORD=postgres docker.io/library/postgres:17-alpine
-podman exec mealplan-postgres pg_isready -U postgres -d mealplan
+docker compose up --build -d
 ```
 
-Для ранее созданного контейнера достаточно `podman start mealplan-postgres`. Когда `pg_isready` подтвердит готовность базы, запусти сервер из каталога `prototype/server`.
+Compose запускает три сервиса: db (PostgreSQL), backend (ASP.NET Core) и frontend (Vue и Vite на Node.js). Frontend выполняет npm run dev, а запросы /api направляет к backend:8080 по внутренней сети Docker.
 
-```bash
-ConnectionStrings__Catalog='Host=127.0.0.1;Port=5432;Database=mealplan;Username=postgres;Password=postgres' dotnet run
-```
+Пароль PostgreSQL задаётся через POSTGRES_PASSWORD в локальном файле .env. Для новой установки файл можно создать командой `(umask 077; printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env)`.
 
-В Rider выбери профиль `MealPlan`. Для запуска с PostgreSQL добавь `ConnectionStrings__Catalog` в переменные окружения конфигурации запуска. EF Core создаст таблицы и заполнит новую базу при первом запуске. Проверь сервер командой `curl --fail http://127.0.0.1:5270/health`. Для сборки без пакетов NuGet из `prototype/server` доступна команда `env -u ConnectionStrings__Catalog dotnet run -p:WithPostgres=false`.
+Веб-интерфейс доступен по адресу http://127.0.0.1:5173, статус сервера — http://127.0.0.1:5270/health. PostgreSQL хранит каталог в томе mealplan_catalog_fresh. При первом запуске пустая база заполняется рецептами из Catalog.cs.
 
-## Запуск веб-интерфейса
-
-Запусти сервер и выполни команды из каталога `prototype`.
-
-```bash
-cd web
-pnpm install
-pnpm dev
-```
-
-Открой `http://127.0.0.1:5173`. Vite проксирует запросы `/api` на `http://127.0.0.1:5270`. Для другого адреса сервера укажи `MEAL_PLAN_API` при запуске Vite или в файле `web/.env.local`. Сборка выполняется командой `pnpm build`.
-
-В редакторе количество каждого ингредиента указывается на одну порцию в единице измерения продукта из каталога. При подключённой PostgreSQL правки сохраняются после перезапуска. В демонстрационном режиме каталог хранится в памяти сервера. Веб-интерфейс рассчитан на локальный запуск и работает без входа.
+Для остановки выполни `docker compose down`. Данные базы сохраняются в томе. Журнал сервера можно посмотреть командой `docker compose logs backend`. По завершении работы системный Docker можно остановить командой `sudo systemctl stop docker`, запустить — `sudo systemctl start docker`.
 
 ## Запуск Android-клиента
 

@@ -12,7 +12,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
@@ -31,7 +30,9 @@ internal fun PlannerScreen(planner: PlannerViewModel) {
     val tab by planner.tab
     val error by planner.error
     val busy by planner.busy
-    val products by planner.products
+    val local by planner.local
+    val actionError by planner.actionError
+    val confirmReplacement by planner.confirmReplacement
     val replacement by planner.replacement
 
     Scaffold { insets ->
@@ -39,29 +40,47 @@ internal fun PlannerScreen(planner: PlannerViewModel) {
             Text("План питания", Modifier.padding(start = 20.dp, top = 14.dp, bottom = 10.dp),
                 style = MaterialTheme.typography.headlineMedium)
             PrimaryTabRow(selectedTabIndex = tab.ordinal) {
-                Tab(tab == PlannerTab.MENU, onClick = { planner.setTab(PlannerTab.MENU) }, text = { Text("Меню") })
-                Tab(tab == PlannerTab.STOCK, onClick = { planner.setTab(PlannerTab.STOCK) }, text = { Text("Запасы") })
+                PlannerTab.entries.forEach { destination ->
+                    Tab(
+                        selected = tab == destination,
+                        onClick = { planner.setTab(destination) },
+                        text = { Text(destination.label, maxLines = 1) }
+                    )
+                }
             }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            error?.let {
+            if (busy && tab == PlannerTab.BUILD) LinearProgressIndicator(Modifier.fillMaxWidth())
+            val visibleError = when (tab) {
+                PlannerTab.BUILD -> error
+                PlannerTab.STOCK -> error.takeIf { local.products.isEmpty() }
+                else -> actionError
+            }
+            visibleError?.let {
                 Text(it, Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                     color = MaterialTheme.colorScheme.error)
             }
 
             val modifier = Modifier.weight(1f)
-            if (products.isEmpty()) {
-                if (!busy) {
-                    Column(modifier.padding(20.dp)) {
-                        Text("Каталог продуктов недоступен.")
-                        OutlinedButton(onClick = planner::loadProducts) { Text("Загрузить снова") }
-                    }
-                }
-            } else if (tab == PlannerTab.MENU) {
-                MenuScreen(planner, modifier)
-            } else {
-                StockScreen(planner, modifier)
+            when (tab) {
+                PlannerTab.BUILD -> BuildMenuScreen(planner, modifier)
+                PlannerTab.MENU -> MenuScreen(planner, modifier)
+                PlannerTab.SHOPPING -> ShoppingScreen(planner, modifier)
+                PlannerTab.STOCK -> StockScreen(planner, modifier)
             }
         }
+    }
+
+    if (confirmReplacement) {
+        AlertDialog(
+            onDismissRequest = { planner.setConfirmReplacement(false) },
+            title = { Text("Заменить сохранённое меню?") },
+            text = { Text("Подтвердить новый план на день? Текущие запасы сохранятся.") },
+            confirmButton = {
+                TextButton(onClick = planner::saveMenu) { Text("Заменить меню") }
+            },
+            dismissButton = {
+                TextButton(onClick = { planner.setConfirmReplacement(false) }) { Text("Отмена") }
+            }
+        )
     }
 
     replacement?.let { item ->

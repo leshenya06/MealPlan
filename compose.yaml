@@ -1,0 +1,39 @@
+name: mealplan
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: mealplan
+      POSTGRES_USER: mealplan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - catalog:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mealplan -d mealplan"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  backend:
+    build: ./server
+    environment:
+      ASPNETCORE_HTTP_PORTS: 8080
+      ConnectionStrings__Catalog: "Host=db;Database=mealplan;Username=mealplan;Password=${POSTGRES_PASSWORD}"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5270:8080"
+    restart: unless-stopped
+  frontend:
+    build: ./web
+    environment:
+      MEAL_PLAN_API: http://backend:8080
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:5173:5173"
+    restart: unless-stopped
+volumes:
+  catalog:
+    name: mealplan_catalog_fresh

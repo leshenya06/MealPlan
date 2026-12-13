@@ -85,7 +85,7 @@ public sealed class Planner(Catalog catalog)
         var preferred = (request.PreferredProductIds ?? []).ToHashSet();
         var stock = request.Stock ?? [];
         if (!excluded.IsSubsetOf(productIds) || !preferred.IsSubsetOf(productIds) ||
-            stock.Any(item => item is null || !productIds.Contains(item.ProductId) || item.Amount is < 0 or > 100000) ||
+            stock.Any(item => item is null || !productIds.Contains(item.ProductId) || item.Amount < 0) ||
             stock.Select(item => item.ProductId).Distinct().Count() != stock.Length)
             throw new PlanException("Проверьте продукты и количество запасов.");
 
@@ -105,7 +105,7 @@ public sealed class Planner(Catalog catalog)
     private static (int, decimal, int, int) Score(Input input, Recipe[] recipes)
     {
         var amounts = Required(input, recipes);
-        var coverage = amounts.Average(item => Math.Min(1, input.Stock.GetValueOrDefault(item.Key) / item.Value));
+        var coverage = amounts.Average(item => Math.Min(item.Value, input.Stock.GetValueOrDefault(item.Key)) / item.Value);
         return (recipes.Length - recipes.Select(recipe => recipe.Id).Distinct().Count(),
             -coverage,
             amounts.Count(item => item.Value > input.Stock.GetValueOrDefault(item.Key)),

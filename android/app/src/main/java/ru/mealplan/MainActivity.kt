@@ -18,12 +18,18 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(
-                primary = Color(0xFF365164),
-                primaryContainer = Color(0xFFE0EAF0),
-                onPrimaryContainer = Color(0xFF213A4B),
+                primary = Color(0xFF205D82),
+                primaryContainer = Color(0xFFE3F2FC),
+                onPrimaryContainer = Color(0xFF163A53),
+                secondary = Color(0xFF466075),
+                secondaryContainer = Color(0xFFDCEEF9),
+                onSecondaryContainer = Color(0xFF193C52),
                 background = Color(0xFFF9FAFB),
                 surface = Color(0xFFF9FAFB),
-                surfaceVariant = Color(0xFFE9EDF0)
+                surfaceVariant = Color(0xFFE4EFF6),
+                surfaceContainer = Color(0xFFF0F7FC),
+                surfaceContainerHigh = Color(0xFFEAF4FB),
+                surfaceContainerHighest = Color(0xFFE3F2FC)
             )) { PlannerScreen(planner) }
         }
     }
