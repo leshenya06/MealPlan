@@ -141,8 +141,15 @@ class MealApi(baseUrl: String = defaultApiUrl()) {
                     val error = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use {
                         it.readText()
                     }
-                    val title = error?.let { runCatching { JSONObject(it).getString("title") }.getOrNull() }
-                    throw ApiException(title ?: "Сервер вернул ошибку ($status).", status)
+                    val problem = error?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    val title = problem?.optString("title")?.takeIf { it.isNotBlank() }
+                    val challenge = connection.getHeaderField("WWW-Authenticate")
+                    val sessionExpired = bearer != null && status == 401 &&
+                        (challenge?.startsWith("Bearer", ignoreCase = true) == true || title == SESSION_EXPIRED)
+                    throw ApiException(
+                        if (sessionExpired) SESSION_EXPIRED else title ?: "Сервер вернул ошибку ($status).",
+                        status, sessionExpired, problem?.optString("type")
+                    )
                 }
                 Napier.i(summary, tag = LOG_TAG)
                 connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -160,6 +167,7 @@ class MealApi(baseUrl: String = defaultApiUrl()) {
 
     private companion object {
         const val LOG_TAG = "MealPlan.Api"
+        const val SESSION_EXPIRED = "Сеанс завершён. Войдите снова."
     }
 }
 
@@ -193,7 +201,12 @@ internal fun <T> JSONArray.objects(read: (JSONObject) -> T): List<T> =
     List(length()) { read(getJSONObject(it)) }
 
 
-class ApiException(message: String, val status: Int? = null) : IOException(message)
+class ApiException(
+    message: String,
+    val status: Int? = null,
+    internal val sessionExpired: Boolean = false,
+    internal val problemType: String? = null
+) : IOException(message)
 
 private fun defaultApiUrl(): String = BuildConfig.API_URL.ifBlank {
     val host = if (Build.HARDWARE in setOf("ranchu", "goldfish")) "10.0.2.2" else "127.0.0.1"

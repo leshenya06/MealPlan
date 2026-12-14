@@ -83,15 +83,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         if (newName != null) api.register(login, newName, password)
         val signedIn = api.login(login, password)
         sessionStore.start(signedIn)
-        _account.value = signedIn.profile
-        clearPlan()
-        store.close()
-        store = LocalMenuStore(getApplication(), signedIn.profile.id)
-        _local.value = restore()
-        setTab(PlannerTab.BUILD)
-        setOpenSavedRecipe(null)
-        setConfirmReplacement(false)
-        setAccountOpen(false)
+        switchAccount(signedIn.profile)
         if (store.pendingCooked().isNotEmpty()) CookedSync.enqueue(getApplication(), signedIn.profile.id)
         updateCatalog()
     }
@@ -105,22 +97,39 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun signOut() = request {
-        api.logout(accountToken())
+        try {
+            api.logout(accountToken())
+        } catch (error: ApiException) {
+            if (error.status != 401) throw error
+        }
         clearAccount()
     }
 
     fun deleteAccount(password: String) = request {
         api.deleteAccount(accountToken(), password)
-        store.clear()
-        clearAccount()
+        try {
+            store.clear()
+        } finally {
+            clearAccount()
+        }
     }
 
     private suspend fun clearAccount() {
-        _account.value?.id?.let { sessionStore.end(it) }
-        _account.value = null
+        val accountId = _account.value?.id ?: return
+        sessionStore.end(accountId)
+        switchAccount(null)
+    }
+
+    private fun switchAccount(profile: AccountProfile?) {
+        store.close()
+        store = LocalMenuStore(getApplication(), profile?.id)
+        _local.value = restore()
+        _account.value = profile
         _favorites.value = emptySet()
-        _local.value = LocalMenuState()
         clearPlan()
+        setTab(PlannerTab.BUILD)
+        setOpenSavedRecipe(null)
+        setConfirmReplacement(false)
         setAccountOpen(false)
     }
 
@@ -349,6 +358,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: ApiException) {
+                if (error.sessionExpired) clearAccount()
                 setError(error.message)
             } catch (exception: Exception) {
                 Napier.e("Не удалось обработать ответ от ${api.serverAddress}", exception, tag = "MealPlan")

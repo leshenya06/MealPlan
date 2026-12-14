@@ -31,6 +31,7 @@ internal class CookedSync(context: Context, parameters: WorkerParameters) : Coro
 
     companion object {
         private const val ACCOUNT_ID = "accountId"
+        private const val RECIPE_NOT_FOUND = "urn:mealplan:recipe-not-found"
 
         fun enqueue(context: Context, accountId: String) {
             val request = OneTimeWorkRequestBuilder<CookedSync>()
@@ -46,7 +47,11 @@ internal class CookedSync(context: Context, parameters: WorkerParameters) : Coro
                 if (pending.isNotEmpty()) {
                     val token = sessions.token(api, accountId)
                     for (event in pending) {
-                        api.sendCooked(token, event)
+                        try {
+                            api.sendCooked(token, event)
+                        } catch (error: ApiException) {
+                            if (error.status != 404 || error.problemType != RECIPE_NOT_FOUND) throw error
+                        }
                         store.acknowledgeCooked(event.eventId)
                     }
                 }
