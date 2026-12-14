@@ -22,6 +22,8 @@ public sealed class PlansController(ICatalogStore store) : ControllerBase
     {
         if (Request.Headers.ContainsKey("Authorization") && User.Identity?.IsAuthenticated != true)
             return Problem(title: "Сеанс завершён. Войдите снова.", statusCode: 401);
+        if (User.IsInRole(AccountRoles.Admin))
+            return Forbid();
         var catalog = await store.LoadAsync(cancellationToken);
         try
         {

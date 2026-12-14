@@ -1,3 +1,5 @@
+using MenuScore = (int Repeats, long History, decimal StockCoverage, int Purchases, int Preferences);
+
 namespace MealPlan;
 
 public sealed record PlanRequest(string[] Meals, int Portions, Ingredient[]? Stock = null,
@@ -14,34 +16,73 @@ public sealed class PlanException(string message, int statusCode = 400) : Except
 
 public sealed class Planner(Catalog catalog, IReadOnlyDictionary<int, long>? historyPenalties = null)
 {
+    private const int BeamWidth = 16;
+    private const int ImprovementPasses = 3;
+    private static readonly IComparer<MenuScore> WorstFirst =
+        Comparer<MenuScore>.Create(static (left, right) => right.CompareTo(left));
+
     public Plan Generate(PlanRequest request)
     {
         var input = Validate(request);
-        var selected = new Recipe[input.Meals.Length];
-        Recipe[]? best = null;
-        (int Repeats, long History, decimal StockCoverage, int Purchases, int Preferences) bestScore = default;
+        var amounts = new Dictionary<int, decimal>();
+        var best = SearchBeam(input, amounts);
+        Improve(input, best, amounts);
+        return Render(input, best.Recipes, amounts);
+    }
 
-        FindBest(0);
-        return Render(input, best!);
-
-        void FindBest(int mealIndex)
+    private ScoredMenu SearchBeam(Input input, Dictionary<int, decimal> amounts)
+    {
+        ScoredMenu[] candidates = [new([], default)];
+        var buffer = new Recipe[input.Meals.Length];
+        for (var meal = 0; meal < input.Meals.Length; meal++)
         {
-            if (mealIndex == selected.Length)
+            var best = new PriorityQueue<ScoredMenu, MenuScore>(BeamWidth, WorstFirst);
+            foreach (var candidate in candidates)
             {
-                var score = Score(input, selected);
-                if (best is null || score.CompareTo(bestScore) < 0)
+                candidate.Recipes.CopyTo(buffer, 0);
+                foreach (var recipe in input.Candidates[meal])
                 {
-                    best = (Recipe[])selected.Clone();
-                    bestScore = score;
+                    buffer[meal] = recipe;
+                    var partial = buffer.AsSpan(0, meal + 1);
+                    var score = Score(input, partial, amounts);
+                    if (best.Count == BeamWidth)
+                    {
+                        best.TryPeek(out _, out var worst);
+                        if (score.CompareTo(worst) >= 0) continue;
+                        best.Dequeue();
+                    }
+                    best.Enqueue(new ScoredMenu(partial.ToArray(), score), score);
                 }
-                return;
             }
+            candidates = best.UnorderedItems.Select(item => item.Element).OrderBy(item => item.Score).ToArray();
+        }
+        return candidates[0];
+    }
 
-            foreach (var recipe in input.Candidates[mealIndex])
+    private void Improve(Input input, ScoredMenu menu, Dictionary<int, decimal> amounts)
+    {
+        var recipes = menu.Recipes;
+        var bestScore = menu.Score;
+        for (var pass = 0; pass < ImprovementPasses; pass++)
+        {
+            var improved = false;
+            for (var meal = 0; meal < recipes.Length; meal++)
             {
-                selected[mealIndex] = recipe;
-                FindBest(mealIndex + 1);
+                var current = recipes[meal];
+                var best = current;
+                foreach (var option in input.Candidates[meal])
+                {
+                    if (option.Id == current.Id) continue;
+                    recipes[meal] = option;
+                    var score = Score(input, recipes, amounts);
+                    if (score.CompareTo(bestScore) >= 0) continue;
+                    bestScore = score;
+                    best = option;
+                    improved = true;
+                }
+                recipes[meal] = best;
             }
+            if (!improved) break;
         }
     }
 
@@ -68,7 +109,7 @@ public sealed class Planner(Catalog catalog, IReadOnlyDictionary<int, long>? his
                 ?? throw new PlanException("Рецепт недоступен для этого приёма пищи.", 422);
         }).ToArray();
 
-        return Render(input, recipes);
+        return Render(input, recipes, new Dictionary<int, decimal>());
     }
 
     private Input Validate(PlanRequest request)
@@ -102,18 +143,38 @@ public sealed class Planner(Catalog catalog, IReadOnlyDictionary<int, long>? his
             preferred, candidates);
     }
 
-    private (int, long, decimal, int, int) Score(Input input, Recipe[] recipes)
+    private MenuScore Score(Input input, ReadOnlySpan<Recipe> recipes, Dictionary<int, decimal> amounts)
     {
-        var amounts = Required(input, recipes);
-        var coverage = amounts.Average(item => Math.Min(item.Value, input.Stock.GetValueOrDefault(item.Key)) / item.Value);
-        var history = historyPenalties is null ? 0 : recipes.Sum(recipe => historyPenalties.GetValueOrDefault(recipe.Id));
-        return (recipes.Length - recipes.Select(recipe => recipe.Id).Distinct().Count(),
-            history, -coverage,
-            amounts.Count(item => item.Value > input.Stock.GetValueOrDefault(item.Key)),
-            -amounts.Count(item => input.Preferred.Contains(item.Key)));
+        SumIngredients(recipes, amounts);
+        var repeats = 0;
+        long history = 0;
+        for (var i = 0; i < recipes.Length; i++)
+        {
+            var id = recipes[i].Id;
+            history += historyPenalties?.GetValueOrDefault(id) ?? 0;
+            for (var previous = 0; previous < i; previous++)
+                if (recipes[previous].Id == id)
+                {
+                    repeats++;
+                    break;
+                }
+        }
+
+        decimal coverage = 0;
+        var purchases = 0;
+        var preferences = 0;
+        foreach (var (id, perPortion) in amounts)
+        {
+            var required = perPortion * input.Portions;
+            var stock = input.Stock.GetValueOrDefault(id);
+            coverage += Math.Min(required, stock) / required;
+            if (required > stock) purchases++;
+            if (input.Preferred.Contains(id)) preferences++;
+        }
+        return (repeats, history, amounts.Count == 0 ? 0 : -coverage / amounts.Count, purchases, -preferences);
     }
 
-    private Plan Render(Input input, Recipe[] recipes)
+    private Plan Render(Input input, Recipe[] recipes, Dictionary<int, decimal> amounts)
     {
         var meals = input.Meals.Select((meal, index) =>
         {
@@ -122,26 +183,30 @@ public sealed class Planner(Catalog catalog, IReadOnlyDictionary<int, long>? his
             var ordered = alternatives.OrderBy(recipe =>
             {
                 proposed[index] = recipe;
-                return Score(input, proposed);
+                return Score(input, proposed, amounts);
             }).Take(5).ToArray();
             return new MealPlanItem(meal, recipes[index], ordered);
         }).ToArray();
 
-        var required = Required(input, recipes);
-        var shopping = catalog.Products.Where(product => required.ContainsKey(product.Id)).Select(product =>
+        SumIngredients(recipes, amounts);
+        var shopping = catalog.Products.Where(product => amounts.ContainsKey(product.Id)).Select(product =>
         {
-            var quantity = required[product.Id];
+            var quantity = amounts[product.Id] * input.Portions;
             var stock = input.Stock.GetValueOrDefault(product.Id);
             return new Purchase(product, quantity, stock, Math.Max(0, quantity - stock));
         }).Where(purchase => purchase.ToBuy > 0).ToArray();
         return new Plan(input.Portions, meals, shopping);
     }
 
-    private static Dictionary<int, decimal> Required(Input input, Recipe[] recipes) => recipes
-        .SelectMany(recipe => recipe.Ingredients)
-        .GroupBy(ingredient => ingredient.ProductId)
-        .ToDictionary(group => group.Key, group => group.Sum(ingredient => ingredient.Amount) * input.Portions);
+    private static void SumIngredients(ReadOnlySpan<Recipe> recipes, Dictionary<int, decimal> amounts)
+    {
+        amounts.Clear();
+        foreach (var recipe in recipes)
+            foreach (var ingredient in recipe.Ingredients)
+                amounts[ingredient.ProductId] = amounts.GetValueOrDefault(ingredient.ProductId) + ingredient.Amount;
+    }
 
+    private sealed record ScoredMenu(Recipe[] Recipes, MenuScore Score);
     private sealed record Input(string[] Meals, int Portions, Dictionary<int, decimal> Stock,
         HashSet<int> Preferred, Recipe[][] Candidates);
 }

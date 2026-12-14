@@ -52,7 +52,9 @@ public sealed partial class AccountsController : ControllerBase
             .SingleOrDefaultAsync(cancellationToken);
         var result = Hasher.VerifyHashedPassword(account ?? DummyAccount, account?.PasswordHash ?? DummyHash, input.Password);
         if (account is null || result == PasswordVerificationResult.Failed) return BadCredentials();
-        if (input.Browser && account.Role != AccountRoles.Admin) return Forbid();
+        if (account.Role != (input.Browser ? AccountRoles.Admin : AccountRoles.User))
+            return Problem(title: input.Browser ? "Вход доступен только администраторам." :
+                "В мобильное приложение могут войти только пользователи.", statusCode: 403);
         if (result == PasswordVerificationResult.SuccessRehashNeeded)
             account.PasswordHash = Hasher.HashPassword(account, input.Password);
 
@@ -83,7 +85,8 @@ public sealed partial class AccountsController : ControllerBase
         var session = await database.Sessions.AsNoTracking().Include(session => session.Account)
             .SingleOrDefaultAsync(session => session.RefreshHash == previousHash && session.ExpiresAt > DateTimeOffset.UtcNow,
                 cancellationToken);
-        if (session is null || (browser && session.Account.Role != AccountRoles.Admin)) return SessionExpired();
+        if (session is null || session.Account.Role != (browser ? AccountRoles.Admin : AccountRoles.User))
+            return SessionExpired();
 
         var refresh = AccountAuthentication.CreateRefreshToken();
         var refreshHash = AccountAuthentication.HashRefreshToken(refresh);

@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace MealPlan;
 
 [ApiController]
-[Authorize]
+[Authorize(Roles = AccountRoles.User)]
 [Route("api/meals")]
 public sealed class MealHistoryController(IServiceProvider services) : ControllerBase
 {
