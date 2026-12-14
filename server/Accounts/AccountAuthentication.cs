@@ -9,10 +9,30 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MealPlan;
 
+internal enum AccountRole
+{
+    User = 1,
+    Admin = 2
+}
+
 internal static class AccountRoles
 {
     internal const string Admin = "admin";
     internal const string User = "user";
+
+    internal static string ToCode(this AccountRole role) => role switch
+    {
+        AccountRole.User => User,
+        AccountRole.Admin => Admin,
+        _ => throw new ArgumentOutOfRangeException(nameof(role))
+    };
+
+    internal static AccountRole? FromCode(string? code) => code switch
+    {
+        User => AccountRole.User,
+        Admin => AccountRole.Admin,
+        _ => null
+    };
 }
 
 internal sealed class AccountAuthentication
@@ -54,13 +74,14 @@ internal sealed class AccountAuthentication
             {
                 var database = context.HttpContext.RequestServices.GetService<AccountDatabase>();
                 var principal = context.Principal;
-                var role = principal?.FindFirstValue("role");
+                var role = AccountRoles.FromCode(principal?.FindFirstValue("role"));
                 if (database is null ||
+                    role is not { } accountRole ||
                     !Guid.TryParse(principal?.FindFirstValue("sid"), out var sessionId) ||
                     !Guid.TryParse(principal?.FindFirstValue("sub"), out var accountId) ||
                     !await database.Sessions.AnyAsync(session =>
                         session.Id == sessionId && session.AccountId == accountId &&
-                        session.ExpiresAt > DateTimeOffset.UtcNow && session.Account.Role == role,
+                        session.ExpiresAt > DateTimeOffset.UtcNow && session.Account.Role == accountRole,
                         context.HttpContext.RequestAborted))
                     context.Fail("Session expired or revoked.");
             }
@@ -74,7 +95,7 @@ internal sealed class AccountAuthentication
         var now = DateTime.UtcNow;
         return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
             Issuer, Audience,
-            [new Claim("sub", account.Id.ToString()), new Claim("sid", sessionId.ToString()), new Claim("role", account.Role)],
+            [new Claim("sub", account.Id.ToString()), new Claim("sid", sessionId.ToString()), new Claim("role", account.Role.ToCode())],
             now, now.AddMinutes(15), new SigningCredentials(key, SecurityAlgorithms.HmacSha256)));
     }
 

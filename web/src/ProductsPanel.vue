@@ -84,12 +84,17 @@ const used = computed(() => !!editing.value && props.recipes.some(recipe =>
     </div>
     <p v-if="error && !showEditor" role="alert" class="error product-filter">{{ error }}</p>
     <div class="table-wrap">
-      <table>
-        <thead><tr><th>Название</th><th>Единица измерения</th><th>Действия</th></tr></thead>
-        <tbody>
-          <tr v-for="product in filtered" :key="product.id">
-            <td>{{ product.name }}</td><td>{{ product.unit }}</td>
-            <td class="row-actions">
+      <table role="table" aria-label="Список ингредиентов">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader">Название</th><th role="columnheader">Единица измерения</th>
+            <th role="columnheader">Действия</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          <tr v-for="product in filtered" :key="product.id" role="row">
+            <td role="cell">{{ product.name }}</td><td role="cell">{{ product.unit }}</td>
+            <td role="cell" class="row-actions">
               <button class="text-button" :disabled="busy" @click="open(product)">Править</button>
               <button class="text-button danger-text" :disabled="busy" @click="remove(product)">Удалить</button>
             </td>

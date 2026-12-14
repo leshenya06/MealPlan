@@ -31,12 +31,12 @@ public sealed partial class AccountsController : ControllerBase
     [HttpPost("register")]
     [EnableRateLimiting("account-entry")]
     public Task<IActionResult> Register(NewAccount input, CancellationToken cancellationToken) =>
-        Create(input, AccountRoles.User, cancellationToken);
+        Create(input, AccountRole.User, cancellationToken);
 
     [HttpPost("administrators")]
     [Authorize(Roles = AccountRoles.Admin)]
     public Task<IActionResult> CreateAdministrator(NewAccount input, CancellationToken cancellationToken) =>
-        Create(input, AccountRoles.Admin, cancellationToken);
+        Create(input, AccountRole.Admin, cancellationToken);
 
     [HttpPost("login")]
     [EnableRateLimiting("account-entry")]
@@ -52,7 +52,7 @@ public sealed partial class AccountsController : ControllerBase
             .SingleOrDefaultAsync(cancellationToken);
         var result = Hasher.VerifyHashedPassword(account ?? DummyAccount, account?.PasswordHash ?? DummyHash, input.Password);
         if (account is null || result == PasswordVerificationResult.Failed) return BadCredentials();
-        if (account.Role != (input.Browser ? AccountRoles.Admin : AccountRoles.User))
+        if (account.Role != (input.Browser ? AccountRole.Admin : AccountRole.User))
             return Problem(title: input.Browser ? "Вход доступен только администраторам." :
                 "В мобильное приложение могут войти только пользователи.", statusCode: 403);
         if (result == PasswordVerificationResult.SuccessRehashNeeded)
@@ -85,7 +85,7 @@ public sealed partial class AccountsController : ControllerBase
         var session = await database.Sessions.AsNoTracking().Include(session => session.Account)
             .SingleOrDefaultAsync(session => session.RefreshHash == previousHash && session.ExpiresAt > DateTimeOffset.UtcNow,
                 cancellationToken);
-        if (session is null || session.Account.Role != (browser ? AccountRoles.Admin : AccountRoles.User))
+        if (session is null || session.Account.Role != (browser ? AccountRole.Admin : AccountRole.User))
             return SessionExpired();
 
         var refresh = AccountAuthentication.CreateRefreshToken();
@@ -172,7 +172,7 @@ public sealed partial class AccountsController : ControllerBase
         .FromSqlInterpolated($$"""SELECT * FROM "Accounts" WHERE "Id" = {{AccountId}} FOR UPDATE""")
         .SingleOrDefaultAsync(cancellationToken);
 
-    private async Task<IActionResult> Create(NewAccount input, string role, CancellationToken cancellationToken)
+    private async Task<IActionResult> Create(NewAccount input, AccountRole role, CancellationToken cancellationToken)
     {
         if (database is null) return DatabaseUnavailable();
         if (ValidateProfile(input.Login, input.DisplayName, input.Password) is { } validation) return validation;
@@ -221,7 +221,8 @@ public sealed partial class AccountsController : ControllerBase
         error.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 
     private static string Normalize(string login) => login.Trim().ToUpperInvariant();
-    private static object Profile(Account account) => new { account.Id, account.Login, account.DisplayName, account.Role };
+    private static object Profile(Account account) =>
+        new { account.Id, account.Login, account.DisplayName, Role = account.Role.ToCode() };
     private static bool PasswordMatches(Account account, string password) => password.Length <= 128 &&
         Hasher.VerifyHashedPassword(account, account.PasswordHash, password) != PasswordVerificationResult.Failed;
     private IActionResult BadCredentials() => Problem(title: "Неверный логин или пароль.", statusCode: 401);

@@ -166,20 +166,23 @@ onMounted(load)
         {{ hasFilters ? 'По этим условиям рецептов нет.' : 'В каталоге пока нет рецептов.' }}
       </div>
       <div v-else-if="!loading" class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Название</th><th>Приёмы пищи</th><th>Ингредиенты</th><th>Действия</th></tr>
+        <table role="table" aria-label="Список рецептов">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader">Название</th><th role="columnheader">Приёмы пищи</th>
+              <th role="columnheader">Ингредиенты</th><th role="columnheader">Действия</th>
+            </tr>
           </thead>
-          <tbody>
-            <tr v-for="recipe in filteredRecipes" :key="recipe.id">
-              <td class="recipe-name">
+          <tbody role="rowgroup">
+            <tr v-for="recipe in filteredRecipes" :key="recipe.id" role="row">
+              <td role="cell" class="recipe-name">
                 <button class="text-button name-button" @click="openEditor(recipe)">{{ recipe.name }}</button>
               </td>
-              <td><span v-for="meal in recipe.meals" :key="meal" class="meal-badge">{{ meals[meal] }}</span></td>
-              <td class="ingredient-summary">
+              <td role="cell"><span v-for="meal in recipe.meals" :key="meal" class="meal-badge">{{ meals[meal] }}</span></td>
+              <td role="cell" class="ingredient-summary">
                 {{ recipe.ingredients.map(item => productById.get(item.productId)?.name).filter(Boolean).join(', ') }}
               </td>
-              <td class="row-actions">
+              <td role="cell" class="row-actions">
                 <button class="text-button" @click="openEditor(recipe)">Править</button>
                 <button class="text-button danger-text" @click="askDelete(recipe)">Удалить</button>
               </td>

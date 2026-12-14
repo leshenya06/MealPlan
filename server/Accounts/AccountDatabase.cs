@@ -14,9 +14,17 @@ internal sealed class AccountDatabase(DbContextOptions<AccountDatabase> options)
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
+        var roles = builder.Entity<RoleEntry>();
+        roles.ToTable("Roles").HasKey(role => role.Id);
+        roles.Property(role => role.Id).ValueGeneratedNever();
+        roles.HasIndex(role => role.Name).IsUnique();
+
         builder.Entity<CookedMeal>().ToTable("CookedMeals").HasKey(item => new { item.AccountId, item.EventId });
         builder.Entity<FavoriteMeal>().ToTable("FavoriteMeals").HasKey(item => new { item.AccountId, item.RecipeId });
         builder.Entity<Account>().ToTable("Accounts");
+        builder.Entity<Account>().Property(account => account.Role).HasColumnName("RoleId");
+        builder.Entity<Account>().HasOne<RoleEntry>().WithMany().HasForeignKey(account => account.Role)
+            .HasConstraintName("FK_Accounts_Roles_RoleId").OnDelete(DeleteBehavior.NoAction);
         builder.Entity<Account>().HasIndex(account => account.NormalizedLogin).IsUnique();
         builder.Entity<AccountSession>().ToTable("AccountSessions");
         builder.Entity<AccountSession>().HasIndex(session => session.RefreshHash).IsUnique();
@@ -28,6 +36,7 @@ internal sealed class AccountDatabase(DbContextOptions<AccountDatabase> options)
     {
         await using var transaction = await Database.BeginTransactionAsync();
         await Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(48701931)");
+        await InitializeRolesAsync();
         var exists = await Database.SqlQueryRaw<bool>(
             """SELECT to_regclass('"Accounts"') IS NOT NULL AS "Value" """).SingleAsync();
         if (!exists)
@@ -39,7 +48,8 @@ internal sealed class AccountDatabase(DbContextOptions<AccountDatabase> options)
                     "NormalizedLogin" text NOT NULL UNIQUE,
                     "DisplayName" text NOT NULL,
                     "PasswordHash" text NOT NULL,
-                    "Role" text NOT NULL CHECK ("Role" IN ('user', 'admin'))
+                    "RoleId" integer NOT NULL
+                        CONSTRAINT "FK_Accounts_Roles_RoleId" REFERENCES "Roles" ("Id")
                 );
                 CREATE TABLE "AccountSessions" (
                     "Id" uuid PRIMARY KEY,
@@ -49,7 +59,7 @@ internal sealed class AccountDatabase(DbContextOptions<AccountDatabase> options)
                 );
                 CREATE INDEX "IX_AccountSessions_AccountId" ON "AccountSessions" ("AccountId");
                 """);
-            var admin = new Account { Login = "admin", NormalizedLogin = "ADMIN", DisplayName = "Администратор", Role = AccountRoles.Admin };
+            var admin = new Account { Login = "admin", NormalizedLogin = "ADMIN", DisplayName = "Администратор", Role = AccountRole.Admin };
             admin.PasswordHash = new PasswordHasher<Account>().HashPassword(admin, "admin");
             Accounts.Add(admin);
             await SaveChangesAsync();
@@ -71,6 +81,74 @@ internal sealed class AccountDatabase(DbContextOptions<AccountDatabase> options)
             """);
         await transaction.CommitAsync();
     }
+
+    private async Task InitializeRolesAsync()
+    {
+        var oldCatalog = await HasColumnAsync("\"Roles\"", "Code");
+        if (oldCatalog)
+        {
+            await Database.ExecuteSqlRawAsync("""
+                ALTER TABLE "Roles" RENAME COLUMN "Code" TO "Name";
+                ALTER TABLE "Roles" ADD COLUMN "Id" integer;
+                """);
+            await Database.ExecuteSqlInterpolatedAsync($$"""
+                UPDATE "Roles" SET "Id" = CASE "Name"
+                    WHEN {{AccountRoles.User}} THEN {{(int)AccountRole.User}}
+                    WHEN {{AccountRoles.Admin}} THEN {{(int)AccountRole.Admin}}
+                END;
+                """);
+        }
+        else
+        {
+            await Database.ExecuteSqlRawAsync("""
+                CREATE TABLE IF NOT EXISTS "Roles" (
+                    "Id" integer PRIMARY KEY,
+                    "Name" text NOT NULL UNIQUE
+                );
+                """);
+        }
+
+        await Database.ExecuteSqlInterpolatedAsync($$"""
+            INSERT INTO "Roles" ("Id", "Name")
+            VALUES ({{(int)AccountRole.User}}, {{AccountRoles.User}}),
+                   ({{(int)AccountRole.Admin}}, {{AccountRoles.Admin}})
+            ON CONFLICT ("Name") DO NOTHING;
+            """);
+
+        var oldAccounts = await HasColumnAsync("\"Accounts\"", "Role");
+        if (oldAccounts)
+        {
+            await Database.ExecuteSqlRawAsync("""
+                ALTER TABLE "Accounts" ADD COLUMN "RoleId" integer;
+                UPDATE "Accounts" AS account SET "RoleId" = role."Id"
+                    FROM "Roles" AS role WHERE account."Role" = role."Name";
+                ALTER TABLE "Accounts" ALTER COLUMN "RoleId" SET NOT NULL;
+                ALTER TABLE "Accounts" DROP COLUMN "Role";
+                """);
+        }
+        if (oldCatalog)
+        {
+            await Database.ExecuteSqlRawAsync("""
+                ALTER TABLE "Roles" DROP CONSTRAINT "Roles_pkey",
+                    ADD PRIMARY KEY ("Id"), ADD UNIQUE ("Name");
+                """);
+        }
+        if (oldAccounts)
+        {
+            await Database.ExecuteSqlRawAsync("""
+                ALTER TABLE "Accounts" ADD CONSTRAINT "FK_Accounts_Roles_RoleId"
+                    FOREIGN KEY ("RoleId") REFERENCES "Roles" ("Id");
+                """);
+        }
+    }
+
+    private Task<bool> HasColumnAsync(string table, string column) => Database.SqlQuery<bool>($$"""
+        SELECT EXISTS (
+            SELECT 1 FROM pg_attribute
+            WHERE attrelid = to_regclass({{table}}) AND attname = {{column}}
+                AND attnum > 0 AND NOT attisdropped
+        ) AS "Value"
+        """).SingleAsync();
 }
 
 internal sealed class Account
@@ -80,8 +158,10 @@ internal sealed class Account
     public string NormalizedLogin { get; set; } = "";
     public string DisplayName { get; set; } = "";
     public string PasswordHash { get; set; } = "";
-    public string Role { get; set; } = AccountRoles.User;
+    public AccountRole Role { get; set; } = AccountRole.User;
 }
+
+internal sealed record RoleEntry(AccountRole Id, string Name);
 
 internal sealed class AccountSession
 {

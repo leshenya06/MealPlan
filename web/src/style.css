@@ -80,9 +80,8 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: #285466; }
   font-size: 13px;
 }
 .notice { color: #235d46; }
-.table-wrap { overflow-x: auto; }
-table { width: 100%; min-width: 680px; border-collapse: collapse; }
-th, td { padding: 13px 15px; border-top: 1px solid var(--line); text-align: left; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 13px 15px; border-top: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
 th:first-child, td:first-child { padding-left: 20px; }
 th:last-child, td:last-child { padding-right: 20px; }
 th { background: #f6f8f9; color: var(--muted); font-size: 13px; font-weight: 650; }
@@ -110,7 +109,7 @@ tbody tr:hover { background: #fafcfd; }
   font-weight: 650;
 }
 .text-button:hover { text-decoration: underline; }
-.name-button { padding: 0; text-align: left; color: #242d35; font-size: 15px; }
+.name-button { max-width: 100%; padding: 0; text-align: left; color: #242d35; font-size: 15px; overflow-wrap: anywhere; }
 .danger-text, .error { color: #a13d42; }
 .empty { padding: 32px 20px; text-align: center; border-top: 1px solid var(--line); }
 
@@ -126,31 +125,18 @@ tbody tr:hover { background: #fafcfd; }
 }
 .dialog::backdrop { background: #14253470; }
 .dialog-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
-.fields, .meal-fields { margin: 0; border: 0; padding: 0; }
+.fields, .meal-fields { min-inline-size: 0; margin: 0; border: 0; padding: 0; }
 .fields { display: grid; gap: 18px; }
 .meal-fields { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .meal-fields legend { margin-bottom: 6px; font-size: 13px; font-weight: 650; }
 .meal-fields label { display: flex; align-items: center; gap: 4px; font-size: 14px; white-space: nowrap; }
 .ingredient-fields { display: grid; gap: 10px; }
-.ingredient-fields .secondary { justify-self: start; }
+.ingredient-fields .secondary { justify-self: start; white-space: normal; }
 .ingredient-row { display: grid; grid-template-columns: minmax(0, 1fr) 115px 38px; gap: 10px; align-items: end; }
 .icon-button { min-width: 38px; min-height: 38px; border: 0; border-radius: 6px; background: #edf2f4; color: var(--ink); font-size: 20px; }
 .remove-ingredient { min-height: 42px; }
 .delete-dialog { max-width: 440px; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
-
-@media (max-width: 740px) {
-  .shell { width: calc(100% - 32px); }
-  .content { padding-block: 25px; }
-  .filters { grid-template-columns: 1fr 1fr; }
-  .reset { justify-self: start; }
-}
-@media (max-width: 420px) {
-  .page-heading { align-items: flex-start; flex-direction: column; }
-  .filters { grid-template-columns: 1fr; }
-  .ingredient-row { grid-template-columns: minmax(0, 1fr) 70px 38px; }
-  .dialog { padding: 16px; }
-}
+.dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 
 .catalog-tabs { display: flex; gap: 10px; margin-bottom: 24px; }
 .catalog-tabs [aria-current=page] { background: #dcecf5; border-color: #547a94; }
@@ -162,12 +148,52 @@ tbody tr:hover { background: #fafcfd; }
   background: white; border: 1px solid #cbd4da; border-radius: 7px;
   box-shadow: 0 6px 16px #17293624;
 }
-.product-options button { display: block; width: 100%; padding: 10px; text-align: left; border: 0; background: white; font-size: 14px; }
+.product-options button { display: block; width: 100%; padding: 10px; text-align: left; border: 0; background: white; font-size: 14px; overflow-wrap: anywhere; }
 .product-options button:hover, .product-options [aria-selected=true] { background: #e3f2fc; }
 .no-options { padding: 10px; font-size: 14px; font-weight: 400; }
 
 .account-bar { display: flex; justify-content: flex-end; gap: 14px; padding-block: 10px; }
+.account-bar button { min-width: 0; overflow-wrap: anywhere; }
+.account-bar button:last-child { flex-shrink: 0; }
 .account-page { max-width: 620px; }
 .account-card { display: grid; gap: 16px; padding: 24px; }
 .account-card p { margin: 0; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-actions .secondary { white-space: normal; }
+
+@media (max-width: 800px) {
+  .shell { width: calc(100% - 32px); }
+  .content { padding-block: 25px; }
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reset { justify-self: start; }
+
+  .table-wrap table, .table-wrap tbody { display: block; }
+  .table-wrap thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .table-wrap tbody tr {
+    display: grid;
+    gap: 6px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--line);
+  }
+  .table-wrap td { padding: 0; border: 0; }
+  .table-wrap .recipe-name { width: auto; }
+  .table-wrap .row-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; white-space: normal; }
+  .table-wrap .row-actions button { min-height: 36px; margin: 0; }
+}
+
+@media (max-width: 420px) {
+  .topbar-inner { flex-wrap: wrap; gap: 4px 12px; padding-block: 12px; }
+  .workspace-label { padding-left: 12px; }
+  .page-heading { align-items: flex-start; flex-direction: column; }
+  .filters { grid-template-columns: minmax(0, 1fr); }
+  .dialog { padding: 16px; overflow-wrap: anywhere; }
+  .ingredient-row { grid-template-columns: minmax(0, 1fr) 38px; }
+  .ingredient-row .product-search { grid-column: 1 / -1; }
+  .product-options { position: static; max-height: 160px; }
+}
